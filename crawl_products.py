@@ -8,9 +8,11 @@ import requests
 from bs4 import BeautifulSoup
 
 BASE = "https://thesirona.com"
-USER_AGENT = "product-crawler/1.0 (contact: you@example.com)"  # replace with your email
+# Set to a real contact address before running, e.g. product-crawler/1.0 (contact: you@yourcompany.com)
+USER_AGENT = "product-crawler/1.0 (contact: ashwani.singh@thesirona.com)"
 HEADERS = {"User-Agent": USER_AGENT}
 DELAY = 1.5
+RETRY_WAIT = 60
 NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 
 rp = urllib.robotparser.RobotFileParser()
@@ -18,18 +20,27 @@ rp.set_url(f"{BASE}/robots.txt")
 rp.read()
 
 
+def fetch(url):
+    """GET a URL. On HTTP 429 or 503, wait 60 seconds and retry once, then raise."""
+    r = requests.get(url, headers=HEADERS, timeout=20)
+    if r.status_code in (429, 503):
+        print(f"HTTP {r.status_code} on {url}; waiting {RETRY_WAIT}s before one retry")
+        time.sleep(RETRY_WAIT)
+        r = requests.get(url, headers=HEADERS, timeout=20)
+    r.raise_for_status()
+    return r
+
+
 def get_product_urls():
     urls = set()
-    r = requests.get(f"{BASE}/sitemap.xml", headers=HEADERS, timeout=20)
-    r.raise_for_status()
+    r = fetch(f"{BASE}/sitemap.xml")
     root = ET.fromstring(r.content)
     for loc in root.findall(".//s:loc", NS):
         sub = loc.text.strip()
         if "product" not in sub:
             continue
         time.sleep(DELAY)
-        sr = requests.get(sub, headers=HEADERS, timeout=20)
-        sr.raise_for_status()
+        sr = fetch(sub)
         for p in ET.fromstring(sr.content).findall(".//s:loc", NS):
             if "/products/" in p.text:
                 urls.add(p.text.strip())
@@ -37,8 +48,7 @@ def get_product_urls():
 
 
 def parse_product(url):
-    r = requests.get(url, headers=HEADERS, timeout=20)
-    r.raise_for_status()
+    r = fetch(url)
     soup = BeautifulSoup(r.text, "html.parser")
     data = {"url": url, "name": "", "price": "", "currency": "", "availability": "", "sku": ""}
 
